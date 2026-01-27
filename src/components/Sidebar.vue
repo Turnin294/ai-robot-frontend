@@ -12,10 +12,21 @@
 
       <!-- 开启新对话按钮 -->
       <button @click="jumpToIndexPage"
-        class="mx-auto mb-[34px] my-2 px-6 py-2 text-white rounded-xl transition-colors new-chat-btn w-fit cursor-pointer">
+        class="mx-auto mb-[28px] my-2 px-6 py-2 text-white rounded-xl transition-colors new-chat-btn w-fit cursor-pointer">
         <SvgIcon name="new-chat" customCss="w-6 h-6 mr-1.5 inline text-[#4d6bfe]" />
         开启新对话
       </button>
+
+      <!-- 其他工具入口 -->
+      <ul class="px-3 text-gray-600 mb-2">
+        <li class="flex items-center py-1 px-2 hover:bg-gray-100 rounded-lg cursor-pointer" @click="jumpToCustomerServiceChatPage">
+          <SvgIcon name="customer-service" customCss="w-5 h-5 mr-2 inline mb-0" />
+          <span>智能客服</span>
+        </li>
+      </ul>
+
+      <!-- 分割线 -->
+      <div class="h-1 border-b border-gray-200 mx-4"></div>
 
       <!-- 历史对话区域 -->
       <div class="my-4 px-2 overflow-y-auto overflow-x-hidden flex-1" ref="historyChatContainerRef">
@@ -148,6 +159,11 @@ const selectedChatId = ref(null)
 // 跳转到首页
 const jumpToIndexPage = () => {
   router.push('/')
+}
+
+// 跳转智能客服聊天页
+const jumpToCustomerServiceChatPage = () => {
+  router.push({ name: 'CustomerServiceChatPage'})
 }
 
 // 左边栏滚动区域引用
@@ -315,6 +331,14 @@ const handleDeleteChatModelOk = () => {
   deleteChat(deleteChatUUID.value).then((res) => {
       if (res.data.success) {
         message.success('删除成功')
+        
+        // 从 historyChats 数组中删除对应的对话
+        const index = historyChats.value.findIndex(chat => chat.uuid === deleteChatUUID.value);
+        if (index !== -1) {
+          console.log('找到了，', index)
+          historyChats.value.splice(index, 1);
+        }
+        
         // 跳转首页
         router.push({ name: 'Index'})
       } else {
