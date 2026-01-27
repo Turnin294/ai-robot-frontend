@@ -1,107 +1,171 @@
 <template>
-  <div class="h-screen flex flex-col overflow-y-auto" ref="chatContainer">
-    <!-- 聊天记录区域 -->
-    <div class="flex-1 max-w-3xl mx-auto pb-24 pt-4 px-4">
-        <!-- 遍历聊天记录 -->
-        <template v-for="(chat, index) in chatList" :key="index">
-          <!-- 用户提问消息（靠右） -->
-          <div v-if="chat.role === 'user'" class="flex justify-end mb-4">
-            <div class="quesiton-container">
-              <p>{{ chat.content }}</p>
-            </div>
-          </div>
-
-          <!-- 大模型回复消息（靠左） -->
-          <div v-else class="flex mb-4">
-            <!-- 头像 -->
-            <div class="flex-shrink-0 mr-3">
-              <div class="w-8 h-8 rounded-full flex items-center justify-center border border-gray-200">
-                <SvgIcon name="deepseek-logo" customCss="w-5 h-5"></SvgIcon>
+  <Layout>
+    <!-- 主内容区域 -->
+    <template #main-content>
+      <div class="h-screen flex flex-col overflow-y-auto" ref="chatContainer">
+        <!-- 聊天记录区域 -->
+        <div class="flex-1 max-w-3xl mx-auto pb-24 pt-4 px-4 w-full">
+          <!-- 遍历聊天记录 -->
+          <template v-for="(chat, index) in chatList" :key="index">
+            <!-- 用户提问消息（靠右） -->
+            <div v-if="chat.role === 'user'" class="flex justify-end mb-4">
+              <div class="quesiton-container">
+                <p>{{ chat.content }}</p>
               </div>
             </div>
-            <!-- 回复的内容 -->
-            <div class="p-1 mb-2 max-w-[90%]">
-              <StreamMarkdownRender :content="chat.content" />
+
+            <!-- 大模型回复消息（靠左） -->
+            <div v-else class="flex mb-4">
+              <!-- 头像 -->
+              <div class="flex-shrink-0 mr-3">
+                <div class="w-8 h-8 rounded-full flex items-center justify-center border border-gray-200">
+                  <SvgIcon name="deepseek-logo" customCss="w-5 h-5"></SvgIcon>
+                </div>
+              </div>
+              <!-- 回复的内容 -->
+              <div class="p-1 mb-2 max-w-[90%]">
+                <LoadingDots v-if="chat.loading" />
+                <StreamMarkdownRender :content="chat.content" />
+              </div>
             </div>
-          </div>
-        </template>
-    </div>
-
-    <!-- 提问输入框 -->
-    <div class="sticky max-w-3xl mx-auto bg-white bottom-0 left-0 w-full">
-      <div class="bg-gray-100 rounded-3xl px-4 py-3 mx-4 border border-gray-200 flex flex-col">
-        <textarea
-          v-model="message"
-          placeholder="给小哈 AI 机器人发送消息"
-          class="bg-transparent border-none outline-none w-full text-sm resize-none min-h-[24px]"
-          rows="2"
-          @input="autoResize"
-          @keydown.enter.prevent="sendMessage"
-          ref="textareaRef"
-          >
-        </textarea>
-
-        <!-- 发送按钮 -->
-        <div class="flex justify-end mt-3">
-          <button
-          @click="sendMessage"
-          :disabled="!message.trim()"
-          class="flex items-center justify-center bg-[#4d6bfe] rounded-full w-8 h-8 border border-[#4d6bfe] hover:bg-[#3b5bef] transition-colors
-          disabled:opacity-50
-          disabled:cursor-not-allowed
-          ">
-            <SvgIcon name="up-arrow" customCss="w-5 h-5 text-white"></SvgIcon>
-          </button>
+          </template>
         </div>
+
+        <!-- 提问输入框 -->
+        <ChatInputBox v-model="message" containerClass="sticky max-w-3xl mx-auto bg-white bottom-8 left-0 w-full"
+          @sendMessage="sendMessage" />
       </div>
-      <!-- 提示文字 -->
-      <div class="flex items-center justify-center text-xs text-gray-400 mt-2 mb-2">内容由 AI 生成，请仔细甄别</div>
-    </div>
-  </div>
+    </template>
+  </Layout>
 </template>
 
 <script setup>
-import { ref, onBeforeUnmount, nextTick } from 'vue';
+import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import SvgIcon from '@/components/SvgIcon.vue'
 import StreamMarkdownRender from '@/components/StreamMarkdownRender.vue'
+import LoadingDots from '@/components/LoadingDots.vue'
+import Layout from '@/layouts/Layout.vue'
+import ChatInputBox from '@/components/ChatInputBox.vue'
+import { useRoute } from 'vue-router'
+// 导入Pinia store
+import { useChatStore } from '@/stores/chatStore'
+import { fetchEventSource } from '@microsoft/fetch-event-source'
+import { findChatMessagePageList } from '@/api/chat'
+
+// 获取 chat store
+const chatStore = useChatStore()
+
+console.log('首页传递过来的消息: ', history.state?.firstMessage)
+
+const route = useRoute()
 
 // 输入的消息
-const message = ref('')
+const message = ref(history.state?.firstMessage || '')
 
-// textarea 引用
-const textareaRef = ref(null);
 // 聊天容器引用
 const chatContainer = ref(null)
 
-// 聊天记录 (给个默认的问候语)
-const chatList = ref([
-  { role: 'assistant', content: '我是小哈智能 AI 助手！✨ 我可以帮你解答各种问题，无论是学习、工作，还是日常生活中的小困惑，都可以找我聊聊。有什么我可以帮你的吗？😊' }
-])
+// 聊天记录
+const chatList = ref([])
 
-// 自动调整文本域高度
-const autoResize = () => {
-  const textarea = textareaRef.value;
-  if (textarea) {
-    // 重置高度以获取正确的滚动高度
-    textarea.style.height = 'auto'
-
-    // 计算新高度，但最大不超过 300px
-    const newHeight = Math.min(textarea.scrollHeight, 300);
-    textarea.style.height = newHeight + 'px';
-
-    // 如果内容超出 300px，则启用滚动
-    textarea.style.overflowY = textarea.scrollHeight > 300 ? 'auto' : 'hidden';
+// 监听路由参数变化
+watch(() => route.params.chatId, (newChatId) => {
+  if (newChatId) {
+    // 更新对话 ID
+    chatId.value = newChatId
+    // 清空历史消息
+    chatList.value = []
+    // 设置页码为第一页
+    current.value = 1
+    // 加载历史消息
+    loadHistoryMessages()
   }
-}
+})
 
+onMounted(() => {
+  // 加载历史消息
+  loadHistoryMessages()
+
+  // 为聊天容器添加滚动事件监听器
+  if (chatContainer.value) {
+    // 添加监听事件
+    chatContainer.value.addEventListener('scroll', handleScroll)
+  }
+
+  const firstMessage = history.state?.firstMessage
+  // 检查跳转路由时，是否有初始消息
+  if (firstMessage) {
+    message.value = firstMessage
+    // 发送消息
+    sendMessage({
+      selectedModel: chatStore.selectedModel,
+      isNetworkSearch: chatStore.isNetworkSearchSelected
+    })
+    
+    // 发送消息后清除 history.state 中的 firstMessage，防止刷新页面时重复发送
+    if (history.replaceState) {
+      const newState = { ...history.state }
+      delete newState.firstMessage
+      history.replaceState(newState, document.title)
+    }
+  }
+
+    // 滚动到最底部
+    scrollToBottom()
+})
+
+// 分页相关状态
+// 当前页码（默认第一页）
+const current = ref(1)
+// 每页展示数据量
+const size = ref(3)
+// 是否还有下一页数据（默认有）
+const hasMore = ref(true)
+// 是否正在加载中 (解决并发请求后续页数据问题)
+const isLoadingMore = ref(false)
+
+// 加载历史对话消息
+const loadHistoryMessages = async () => {
+  findChatMessagePageList(current.value, size.value, chatId.value).then((res) => {
+      // 无论成功失败，请求完成后都需要重置加载状态
+      isLoadingMore.value = false
+      
+      if (res.data.success) {
+        const historyMessages = res.data.data
+        // 判断是否还有下一页
+        hasMore.value = res.data.pages > current.value
+
+        if (historyMessages && historyMessages.length > 0) {
+          // 将历史消息添加到聊天列表顶部
+          chatList.value = [...historyMessages, ...chatList.value]
+        }
+
+        // 确保加载历史消息时自动滚动到底部（仅第一页）
+        if (current.value === 1) {
+          // 滚动到最底部
+          scrollToBottom()
+        }
+      }
+  }).catch((error) => {
+      // 错误处理，重置加载状态
+      console.error('加载历史消息失败:', error)
+      isLoadingMore.value = false
+  })
+}
 
 // SSE 连接
 let eventSource = null;
 
+// 对话 ID
+const chatId = ref(route.params.chatId || null)
+
 // 发送消息
-const sendMessage = async () => {
+const sendMessage = async (payload) => {
   // 校验发送的消息不能为空
   if (!message.value.trim()) return
+
+  console.log('选中的模型:', payload.selectedModel)
+  console.log('是否联网:', payload.isNetworkSearch)
 
   // 将用户发送的消息添加到 chatList 聊天列表中
   const userMessage = message.value.trim()
@@ -109,59 +173,68 @@ const sendMessage = async () => {
 
   // 点击发送按钮后，清空输入框
   message.value = ''
-  // 将输入框的高度重置
-  if (textareaRef.value) {
-    textareaRef.value.style.height = 'auto'
-  }
 
   // 添加一个占位的回复消息
-  chatList.value.push({ role: 'assistant', content: '' })
+  chatList.value.push({ role: 'assistant', content: '', loading: true})
 
   try {
-    // 建立 SSE 连接
-    eventSource = new EventSource(`http://localhost:8080/v6/ai/generateStream?message=${encodeURIComponent(userMessage)}`)
+    // 构建请求体
+    const requestBody = {
+      message: userMessage,
+      chatId: chatId.value,
+      modelName: payload.selectedModel?.name,
+      networkSearch: payload.isNetworkSearch
+    }
+
     // 响应的回答
     let responseText = ''
+    // 获取最后一条消息
+    const lastMessage = chatList.value[chatList.value.length - 1]
 
-    // 处理消息事件
-    eventSource.onmessage = (event) => {
-      console.log('接收到数据: ' + event.data + '---')
-      if (event.data) { // 若响应数据不为空
-        // 解析 JSON
-        let response = JSON.parse(event.data)
-        // 持续追加流式回答
-        responseText += response.v
+    const controller = new AbortController()
+    const signal = controller.signal
 
-        // 更新最后一条消息
-        chatList.value[chatList.value.length - 1].content = responseText
-        // 滚动到底部
-        scrollToBottom()
+    fetchEventSource('http://localhost:8080/chat/completion', {
+      method: 'POST',
+      signal: signal,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(requestBody),
+      onmessage(msg) {
+        if (msg.event === '') {
+          // 收到第一条数据后设置 loading 为 false
+          if (lastMessage.loading) {
+              lastMessage.loading = false;
+          }
+          // 解析 JSON
+          let parseJson = JSON.parse(msg.data)
+          // 持续追加流式回答
+          responseText += parseJson.v
+
+          // 更新最后一条消息
+          chatList.value[chatList.value.length - 1].content = responseText
+          // 滚动到底部
+          scrollToBottom()
+        }
+        else if (msg.event === 'close') {
+          console.log('-- sse close')
+          controller.abort();
+        }
+      },
+      onerror(err) {
+        throw err;    // 必须 throw 才能停止 
       }
-    }
-
-    // 处理错误
-    eventSource.onerror = (error) => {
-      // 通常 SSE 在完成传输后会触发一次 error 事件，这是正常的
-      if (error.eventPhase === EventSource.CLOSED) {
-        console.log('SSE正常关闭')
-      } else {
-        // 提示用户 “请求出错”
-        chatList.value[chatList.value.length - 1].content = '抱歉，请求出错了，请稍后重试。'
-      }
-
-      // 关闭 SSE
-      closeSSE()
-      // 滚动到底部
-      scrollToBottom()
-    }
+    })
   } catch (error) {
     console.error('发送消息错误: ', error)
     // 提示用户 “请求出错”
-    chatList.value[chatList.value.length - 1].content = '抱歉，请求出错了，请稍后重试。'
+    const lastMessage = chatList.value[chatList.value.length - 1]
+    lastMessage.content = '抱歉，请求出错了，请稍后重试。'
+    lastMessage.loading = false
     // 滚动到底部
     scrollToBottom()
   }
-
 }
 
 // 滚动到底部
@@ -185,7 +258,73 @@ const closeSSE = () => {
 // 组件卸载时自动关闭连接
 onBeforeUnmount(() => {
   closeSSE()
+
+  // 移除滚动事件监听
+  if (chatContainer.value) {
+    chatContainer.value.removeEventListener('scroll', handleScroll);
+  }
 })
+
+// 监听滚动事件
+const handleScroll = () => {
+  if (chatContainer.value) {
+    // 到滚动区域顶部的距离
+    const scrollTop = chatContainer.value.scrollTop
+    // 滚动区域完整高度
+    const scrollHeight = chatContainer.value.scrollHeight
+    
+    // 打印滚动过程中的详细日志
+    console.log('=== 滚动事件日志 ===')
+    console.log('scrollTop:', scrollTop)
+    console.log('scrollHeight:', scrollHeight)
+    console.log('isLoadingMore:', isLoadingMore.value)
+    console.log('hasMore:', hasMore.value)
+
+    // 当用户向上滚动到顶部附近，且有更多数据，且当前没有在加载中时，才加载更多历史消息
+    if (scrollTop < 50 && hasMore.value && !isLoadingMore.value) {
+      console.log('=== 触发加载更多历史消息 ===');
+      loadMoreHistoryMessages();
+    }
+  }
+}
+
+// 加载更多历史消息
+const loadMoreHistoryMessages = () => {
+  console.log('=== 开始加载更多历史消息 ===')
+  console.log('当前页码:', current.value)
+  
+  // 双重检查：
+  // 1. 如果当前页面已经是最后一页，则不再发送请求
+  // 2. 如果已经有请求在进行中，则不再发送请求
+  if (!hasMore.value) {
+    console.log('=== 没有更多历史消息，不再请求 ===')
+    return
+  }
+  
+  if (isLoadingMore.value) {
+    console.log('=== 已有加载请求正在进行中，不再发送新请求 ===')
+    return
+  }
+  
+  // 设置加载状态为true，防止并发请求
+  isLoadingMore.value = true
+  
+  // 计算下一页页码（向上滑动加载更早的历史消息，页码应该增加）
+  const nextPageNo = current.value + 1
+  console.log('=== 计算下一页页码 ===', nextPageNo)
+  
+  // 保存当前页码用于错误恢复
+  const currentTemp = current.value
+  // 当前需要请求的页码
+  current.value = nextPageNo
+  
+  try {
+    loadHistoryMessages()
+  } catch (error) {
+    // 恢复页码
+    current.value = currentTemp
+  }
+}
 </script>
 
 <style scoped>
@@ -205,6 +344,7 @@ onBeforeUnmount(() => {
 
 /* 聊天内容区域样式 */
 .overflow-y-auto {
-  scrollbar-color: rgba(0, 0, 0, 0.2) transparent; /* 自定义滚动条颜色 */
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+  /* 自定义滚动条颜色 */
 }
 </style>
