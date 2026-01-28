@@ -25,6 +25,15 @@
               <!-- 回复的内容 -->
               <div class="p-1 mb-2 max-w-[90%]">
                 <LoadingDots v-if="chat.loading" />
+                <!-- 推理过程展示 -->
+                <div v-if="chat.reasoning" class="reasoning-container mb-3">
+                  <div class="reasoning-header">
+                    <SvgIcon name="deepseek-logo" customCss="w-4 h-4 text-gray-600"></SvgIcon>
+                    <span class="reasoning-title">推理过程</span>
+                  </div>
+                  <div class="reasoning-content">{{ chat.reasoning }}</div>
+                </div>
+                <!-- 正常回复内容 -->
                 <StreamMarkdownRender :content="chat.content" />
               </div>
             </div>
@@ -101,7 +110,7 @@ onMounted(() => {
       selectedModel: chatStore.selectedModel,
       isNetworkSearch: chatStore.isNetworkSearchSelected
     })
-    
+
     // 发送消息后清除 history.state 中的 firstMessage，防止刷新页面时重复发送
     if (history.replaceState) {
       const newState = { ...history.state }
@@ -129,7 +138,7 @@ const loadHistoryMessages = async () => {
   findChatMessagePageList(current.value, size.value, chatId.value).then((res) => {
       // 无论成功失败，请求完成后都需要重置加载状态
       isLoadingMore.value = false
-      
+
       if (res.data.success) {
         const historyMessages = res.data.data
         // 判断是否还有下一页
@@ -175,7 +184,7 @@ const sendMessage = async (payload) => {
   message.value = ''
 
   // 添加一个占位的回复消息
-  chatList.value.push({ role: 'assistant', content: '', loading: true})
+  chatList.value.push({ role: 'assistant', content: '', reasoning: '', loading: true})
 
   try {
     // 构建请求体
@@ -188,6 +197,8 @@ const sendMessage = async (payload) => {
 
     // 响应的回答
     let responseText = ''
+    // 推理过程文本
+    let reasoningText = ''
     // 获取最后一条消息
     const lastMessage = chatList.value[chatList.value.length - 1]
 
@@ -201,6 +212,7 @@ const sendMessage = async (payload) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
+      openWhenHidden: true,
       onmessage(msg) {
         if (msg.event === '') {
           // 收到第一条数据后设置 loading 为 false
@@ -209,11 +221,19 @@ const sendMessage = async (payload) => {
           }
           // 解析 JSON
           let parseJson = JSON.parse(msg.data)
-          // 持续追加流式回答
-          responseText += parseJson.v
 
-          // 更新最后一条消息
-          chatList.value[chatList.value.length - 1].content = responseText
+          // 处理推理过程
+          if (parseJson.reasoning) {
+            reasoningText += parseJson.reasoning
+            lastMessage.reasoning = reasoningText
+          }
+
+          // 处理正常回复内容
+          if (parseJson.v) {
+            responseText += parseJson.v
+            lastMessage.content = responseText
+          }
+
           // 滚动到底部
           scrollToBottom()
         }
@@ -223,7 +243,7 @@ const sendMessage = async (payload) => {
         }
       },
       onerror(err) {
-        throw err;    // 必须 throw 才能停止 
+        throw err;    // 必须 throw 才能停止
       }
     })
   } catch (error) {
@@ -272,7 +292,7 @@ const handleScroll = () => {
     const scrollTop = chatContainer.value.scrollTop
     // 滚动区域完整高度
     const scrollHeight = chatContainer.value.scrollHeight
-    
+
     // 打印滚动过程中的详细日志
     console.log('=== 滚动事件日志 ===')
     console.log('scrollTop:', scrollTop)
@@ -292,7 +312,7 @@ const handleScroll = () => {
 const loadMoreHistoryMessages = () => {
   console.log('=== 开始加载更多历史消息 ===')
   console.log('当前页码:', current.value)
-  
+
   // 双重检查：
   // 1. 如果当前页面已经是最后一页，则不再发送请求
   // 2. 如果已经有请求在进行中，则不再发送请求
@@ -300,24 +320,24 @@ const loadMoreHistoryMessages = () => {
     console.log('=== 没有更多历史消息，不再请求 ===')
     return
   }
-  
+
   if (isLoadingMore.value) {
     console.log('=== 已有加载请求正在进行中，不再发送新请求 ===')
     return
   }
-  
+
   // 设置加载状态为true，防止并发请求
   isLoadingMore.value = true
-  
+
   // 计算下一页页码（向上滑动加载更早的历史消息，页码应该增加）
   const nextPageNo = current.value + 1
   console.log('=== 计算下一页页码 ===', nextPageNo)
-  
+
   // 保存当前页码用于错误恢复
   const currentTemp = current.value
   // 当前需要请求的页码
   current.value = nextPageNo
-  
+
   try {
     loadHistoryMessages()
   } catch (error) {
@@ -346,5 +366,39 @@ const loadMoreHistoryMessages = () => {
 .overflow-y-auto {
   scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
   /* 自定义滚动条颜色 */
+}
+
+/* 推理过程容器样式 */
+.reasoning-container {
+  background: linear-gradient(135deg, #f8f9fa 0%, #f1f3f5 100%);
+  border: 1px solid #e9ecef;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.reasoning-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #dee2e6;
+}
+
+.reasoning-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #495057;
+  letter-spacing: 0.3px;
+}
+
+.reasoning-content {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #6c757d;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-style: italic;
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
-  <div class="markdown-container">
+  <div class="markdown-container" :class="props.customCss">
     <div v-html="renderedContent">
-    </div>    
+    </div>
   </div>
 </template>
 
@@ -15,7 +15,7 @@ import { message } from 'ant-design-vue'
 
 // 定义一个 content 字段，用于父组件传入 markdown
 const props = defineProps({
-  content: {
+   customCss: {
     type: String,
     default: ''
   }
