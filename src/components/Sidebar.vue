@@ -95,7 +95,7 @@
   </a-tooltip>
 
   <!-- 删除对话确认框 -->
-  <a-modal v-model:open="deleteChatModelOpen" width="400px" :centered=true title="永久删除对话" ok-text="确认" ok-type="danger" cancel-text="取消" 
+  <a-modal v-model:open="deleteChatModelOpen" width="400px" :centered=true title="永久删除对话" ok-text="确认" ok-type="danger" cancel-text="取消"
     @ok="handleDeleteChatModelOk()">
       <p>删除后，该对话将不可恢复。确认删除吗？</p>
   </a-modal>
@@ -223,12 +223,12 @@ const loadMoreHistoryChats = async () => {
     console.log('=== 没有更多历史对话，不再请求 ===')
     return
   }
-  
+
   if (isLoadingMore.value) {
     console.log('=== 已有加载请求正在进行中，不再发送新请求 ===')
     return
   }
-  
+
   // 设置加载状态为 true，防止并发请求
   isLoadingMore.value = true
 
@@ -314,7 +314,7 @@ const handleMenuClick = (uuid, id, summary, e) => {
     deleteChatUUID.value = uuid
   } else if (e.key === 'rename') { // 重命名对话
     console.log('用户点击了重命名对话：', uuid)
-    
+
     // 展示弹出框
     renameChatModelOpen.value = true
     // 保存当前被重命名对话的 ID
@@ -331,14 +331,14 @@ const handleDeleteChatModelOk = () => {
   deleteChat(deleteChatUUID.value).then((res) => {
       if (res.data.success) {
         message.success('删除成功')
-        
+
         // 从 historyChats 数组中删除对应的对话
         const index = historyChats.value.findIndex(chat => chat.uuid === deleteChatUUID.value);
         if (index !== -1) {
           console.log('找到了，', index)
           historyChats.value.splice(index, 1);
         }
-        
+
         // 跳转首页
         router.push({ name: 'Index'})
       } else {
@@ -376,13 +376,13 @@ const handleRenameChatModelOk = () => {
 
           // 提示操作成功
           message.success('操作成功！')
-          
+
           // 更新 historyChats 数组中对应 id 的对话摘要
           const chatIndex = historyChats.value.findIndex(chat => chat.id === formState.id);
           if (chatIndex !== -1) {
             historyChats.value[chatIndex].summary = formState.summary;
           }
-          
+
           // 关闭弹出框
           renameChatModelOpen.value = false
       })
